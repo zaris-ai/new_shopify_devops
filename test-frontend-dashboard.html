@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Frontend Dashboard Test</title>
+  <style>
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      padding: 40px;
+      background: #f5f5f5;
+      max-width: 1200px;
+      margin: 0 auto;
+    }
+    .section {
+      background: white;
+      padding: 20px;
+      margin: 20px 0;
+      border-radius: 8px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+    }
+    h1 { color: #333; margin-top: 0; }
+    h2 { color: #666; border-bottom: 2px solid #007bff; padding-bottom: 10px; }
+    button {
+      padding: 12px 24px;
+      margin: 5px;
+      border: none;
+      border-radius: 6px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      background: #007bff;
+      color: white;
+    }
+    button:hover { background: #0056b3; }
+    .status { padding: 10px; border-radius: 4px; margin: 10px 0; }
+    .status.success { background: #e8f5e9; color: #2e7d32; }
+    .status.error { background: #ffebee; color: #c62828; }
+    .status.info { background: #e3f2fd; color: #1565c0; }
+    pre {
+      background: #1e1e1e;
+      color: #d4d4d4;
+      padding: 15px;
+      border-radius: 4px;
+      overflow-x: auto;
+      font-size: 13px;
+    }
+    .log-entry {
+      padding: 8px;
+      margin: 5px 0;
+      border-left: 3px solid #007bff;
+      background: #f8f9fa;
+    }
+  </style>
+</head>
+<body>
+  <h1>🔍 Frontend Dashboard Debug</h1>
+  
+  <div class="section">
+    <h2>Configuration</h2>
+    <div id="config"></div>
+  </div>
+
+  <div class="section">
+    <h2>Authentication</h2>
+    <div id="auth-status"></div>
+    <button onclick="setupAuth()">Setup Mock Auth</button>
+    <button onclick="clearAuth()">Clear Auth</button>
+  </div>
+
+  <div class="section">
+    <h2>API Tests</h2>
+    <button onclick="testActiveSessions()">Test Active Sessions</button>
+    <button onclick="testHotProducts()">Test Hot Products</button>
+    <button onclick="testWebSocket()">Test WebSocket</button>
+    <div id="api-results"></div>
+  </div>
+
+  <div class="section">
+    <h2>Log</h2>
+    <div id="log"></div>
+  </div>
+
+  <script>
+    const BACKEND_URL = 'http://localhost:8000';
+    const SHOP_DOMAIN = 'dev-shop.myshopify.com';
+    let wsConnection = null;
+
+    // Display configuration
+    function displayConfig() {
+      const config = {
+        'Backend URL': BACKEND_URL,
+        'Shop Domain': SHOP_DOMAIN,
+        'LocalStorage - Shop': localStorage.getItem('shopify_shop_domain'),
+        'LocalStorage - Token': localStorage.getItem('shopify_access_token') ? '***exists***' : 'none',
+      };
+
+      document.getElementById('config').innerHTML = '<pre>' + 
+        JSON.stringify(config, null, 2) + '</pre>';
+    }
+
+    // Log message
+    function log(message, type = 'info') {
+      const logDiv = document.getElementById('log');
+      const entry = document.createElement('div');
+      entry.className = 'log-entry';
+      entry.textContent = `[${new Date().toLocaleTimeString()}] ${message}`;
+      logDiv.insertBefore(entry, logDiv.firstChild);
+      console.log(message);
+    }
+
+    // Setup mock authentication
+    function setupAuth() {
+      localStorage.setItem('shopify_shop_domain', SHOP_DOMAIN);
+      localStorage.setItem('shopify_access_token', 'mock-token-for-dev');
+      
+      document.getElementById('auth-status').innerHTML = 
+        '<div class="status success">✅ Authentication configured</div>';
+      
+      log('Authentication configured', 'success');
+      displayConfig();
+    }
+
+    // Clear authentication
+    function clearAuth() {
+      localStorage.removeItem('shopify_shop_domain');
+      localStorage.removeItem('shopify_access_token');
+      
+      document.getElementById('auth-status').innerHTML = 
+        '<div class="status info">Authentication cleared</div>';
+      
+      log('Authentication cleared');
+      displayConfig();
+    }
+
+    // Test active sessions endpoint
+    async function testActiveSessions() {
+      log('Testing Active Sessions API...');
+      
+      try {
+        const response = await fetch(`${BACKEND_URL}/api/analytics/customer/pixel/active-sessions/?minutes=30`, {
+          headers: {
+            'X-Shopify-Shop-Domain': SHOP_DOMAIN,
+          }
+        });
+
+        if (response.ok) {
+          const data = await response.json();
+          log(`✅ Active Sessions: ${data.count} sessions found`, 'success');
+          
+          document.getElementById('api-results').innerHTML = 
+            '<div class="status success">✅ Active Sessions API working</div>' +
+            '<pre>' + JSON.stringify(data, null, 2) + '</pre>';
+        } else {
+          log(`❌ API Error: ${response.status}`, 'error');
+          const text = await response.text();
+          
+          document.getElementById('api-results').innerHTML = 
+            `<div class="status error">❌ Error: ${response.status}</div>` +
+            '<pre>' + text + '</pre>';
+        }
+      } catch (error) {
+        log(`❌ Network Error: ${error.message}`, 'error');
+        document.getElementById('api-results').innerHTML = 
+          `<div class="status error">❌ Network Error: ${error.message}</div>`;
+      }
+    }
+
+    // Test hot products endpoint
+    async function testHotProducts() {
+      log('Testing Hot Products API...');
+      
+      try {
+        const response = await fetch(`${BACKEND_URL}/api/analytics/customer/pixel/hot-products/?hours=1`, {
+          headers: {
+            'X-Shopify-Shop-Domain': SHOP_DOMAIN,
+          }
+        });
+
+        if (response.ok) {
+          const data = await response.json();
+          log(`✅ Hot Products: ${data.products?.length || 0} products found`, 'success');
+          
+          document.getElementById('api-results').innerHTML = 
+            '<div class="status success">✅ Hot Products API working</div>' +
+            '<pre>' + JSON.stringify(data, null, 2) + '</pre>';
+        } else {
+          log(`❌ API Error: ${response.status}`, 'error');
+          const text = await response.text();
+          
+          document.getElementById('api-results').innerHTML = 
+            `<div class="status error">❌ Error: ${response.status}</div>` +
+            '<pre>' + text + '</pre>';
+        }
+      } catch (error) {
+        log(`❌ Network Error: ${error.message}`, 'error');
+        document.getElementById('api-results').innerHTML = 
+          `<div class="status error">❌ Network Error: ${error.message}</div>`;
+      }
+    }
+
+    // Test WebSocket connection
+    function testWebSocket() {
+      log('Testing WebSocket connection...');
+      
+      if (wsConnection) {
+        wsConnection.close();
+      }
+
+      const wsProtocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const wsUrl = `${wsProtocol}//localhost:8000/ws/analytics/?shop=${SHOP_DOMAIN}`;
+      
+      log(`Connecting to: ${wsUrl}`);
+      
+      wsConnection = new WebSocket(wsUrl);
+      
+      wsConnection.onopen = () => {
+        log('✅ WebSocket connected!', 'success');
+        document.getElementById('api-results').innerHTML = 
+          '<div class="status success">✅ WebSocket connected!</div>';
+      };
+      
+      wsConnection.onmessage = (event) => {
+        const data = JSON.parse(event.data);
+        log(`📨 WebSocket message: ${data.type}`);
+        
+        if (data.type === 'analytics_update') {
+          document.getElementById('api-results').innerHTML = 
+            '<div class="status success">✅ Received analytics update</div>' +
+            '<pre>' + JSON.stringify(data.data, null, 2) + '</pre>';
+        }
+      };
+      
+      wsConnection.onerror = (error) => {
+        log('❌ WebSocket error', 'error');
+        document.getElementById('api-results').innerHTML = 
+          '<div class="status error">❌ WebSocket connection failed</div>';
+      };
+      
+      wsConnection.onclose = () => {
+        log('WebSocket disconnected');
+      };
+    }
+
+    // Check auth status on load
+    function checkAuthStatus() {
+      const shopDomain = localStorage.getItem('shopify_shop_domain');
+      const accessToken = localStorage.getItem('shopify_access_token');
+      
+      if (shopDomain && accessToken) {
+        document.getElementById('auth-status').innerHTML = 
+          '<div class="status success">✅ Authentication configured</div>' +
+          `<p>Shop: ${shopDomain}</p>`;
+      } else {
+        document.getElementById('auth-status').innerHTML = 
+          '<div class="status info">ℹ️ No authentication configured. Click "Setup Mock Auth" to configure.</div>';
+      }
+    }
+
+    // Initialize
+    displayConfig();
+    checkAuthStatus();
+    log('Debug page loaded');
+  </script>
+</body>
+</html>

@@ -1,0 +1,116 @@
+services:
+  # PostgreSQL Database
+  db:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_DB: shopify_db
+      POSTGRES_USER: shopify_user
+      POSTGRES_PASSWORD: shopify_pass
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    restart: always
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U shopify_user -d shopify_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Redis
+  redis:
+    image: redis:7-alpine
+    container_name: shopify_redis
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Django Backend
+  backend:
+    build:
+      context: ../back
+      dockerfile: Dockerfile
+    container_name: shopify_backend
+    command: sh -c "python manage.py migrate && python manage.py runserver 0.0.0.0:8000"
+    volumes:
+      - ../back:/app
+    ports:
+      - "8000:8000"
+    env_file:
+      - ../back/.env
+    environment:
+      - DB_HOST=db
+      - REDIS_URL=redis://redis:6379/0
+      - CELERY_BROKER_URL=redis://redis:6379/0
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  # Celery Worker
+  celery_worker:
+    build:
+      context: ../back
+      dockerfile: Dockerfile
+    container_name: shopify_celery_worker
+    command: celery -A config worker --loglevel=info
+    volumes:
+      - ../back:/app
+    env_file:
+      - ../back/.env
+    environment:
+      - DB_HOST=db
+      - REDIS_URL=redis://redis:6379/0
+      - CELERY_BROKER_URL=redis://redis:6379/0
+    depends_on:
+      - db
+      - redis
+      - backend
+
+  # Celery Beat (Scheduler)
+  celery_beat:
+    build:
+      context: ../back
+      dockerfile: Dockerfile
+    container_name: shopify_celery_beat
+    command: celery -A config beat --loglevel=info
+    volumes:
+      - ../back:/app
+    env_file:
+      - ../back/.env
+    environment:
+      - DB_HOST=db
+      - REDIS_URL=redis://redis:6379/0
+      - CELERY_BROKER_URL=redis://redis:6379/0
+    depends_on:
+      - db
+      - redis
+      - backend
+
+  # React Frontend
+  frontend:
+    build:
+      context: ../front
+      dockerfile: Dockerfile
+      args:
+        VITE_DEVELOPMENT_MODE: "true"
+        VITE_API_BASE_URL: "http://localhost:8000/api/"
+        VITE_BACKEND_URL: "http://localhost:8000"
+        VITE_SHOP_DOMAIN: "dev-shop.myshopify.com"
+    container_name: shopify_frontend
+    ports:
+      - "3000:80"
+    depends_on:
+      - backend
+
+volumes:
+  postgres_data:
+
+networks:
+  default:
+    name: shopify_network

@@ -1,0 +1,117 @@
+version: '3.8'
+
+# Production Docker Compose Configuration
+# 
+# IMPORTANT: This configuration is designed to work with system Nginx (not Docker Nginx)
+# - Backend exposes port 8003 to host (internal port 8000) - for system Nginx to proxy
+# - Frontend exposes port 3001 to host (internal port 80) - for system Nginx to proxy
+# - System Nginx handles SSL/TLS and proxies to these ports
+#
+# Ports 8003 and 3001 chosen to avoid conflicts with existing services on your server
+# See NGINX_SETUP.md for system Nginx configuration
+
+services:
+  db:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_DB: shopify_db
+      POSTGRES_USER: shopify_user
+      POSTGRES_PASSWORD: shopify_pass
+    volumes:
+      - postgres_data_prod:/var/lib/postgresql/data
+    restart: always
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U shopify_user -d shopify_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    restart: always
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  backend:
+    build:
+      context: ../back
+      dockerfile: Dockerfile
+    command: sh -c "python manage.py migrate --noinput && gunicorn config.wsgi:application --bind 0.0.0.0:8000 --workers 3 --timeout 120"
+    ports:
+      - "8003:8000"
+    volumes:
+      - ../back/staticfiles:/app/staticfiles
+      - ../back/mediafiles:/app/mediafiles
+      - ../back:/app
+    env_file:
+      - ../back/.env
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: always
+
+  daphne:
+    build:
+      context: ../back
+      dockerfile: Dockerfile
+    command: daphne -b 0.0.0.0 -p 8000 config.asgi:application
+    ports:
+      - "8004:8000"
+    env_file:
+      - ../back/.env
+    depends_on:
+      - backend
+      - redis
+    restart: always
+
+  celery_worker:
+    build:
+      context: ../back
+      dockerfile: Dockerfile
+    command: celery -A config worker --loglevel=info --concurrency=2
+    env_file:
+      - ../back/.env
+    depends_on:
+      - backend
+      - redis
+    restart: always
+
+  celery_beat:
+    build:
+      context: ../back
+      dockerfile: Dockerfile
+    command: celery -A config beat --loglevel=info
+    env_file:
+      - ../back/.env
+    depends_on:
+      - backend
+      - redis
+    restart: always
+
+  frontend:
+    build:
+      context: ../front
+      dockerfile: Dockerfile
+      args:
+        VITE_DEVELOPMENT_MODE: "false"
+        VITE_API_BASE_URL: "https://api.arkaanalyzer.com/api/"
+        VITE_BACKEND_URL: "https://api.arkaanalyzer.com"
+    ports:
+      - "3001:80"
+    restart: always
+
+  # Nginx container removed - using system Nginx instead
+  # Backend exposed on host port 8003 (internal port 8000)
+  # Frontend exposed on host port 3001 (internal port 80)
+
+volumes:
+  postgres_data_prod:
+
+networks:
+  default:
+    name: shopify_network_prod

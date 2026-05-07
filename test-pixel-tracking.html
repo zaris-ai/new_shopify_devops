@@ -1,0 +1,430 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Pixel Tracking Test - Smart Offers</title>
+  <style>
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      padding: 40px;
+      background: #f5f5f5;
+    }
+    .test-container {
+      max-width: 1000px;
+      margin: 0 auto;
+      background: white;
+      padding: 30px;
+      border-radius: 8px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+    }
+    h1 {
+      color: #333;
+      margin-top: 0;
+    }
+    .status {
+      padding: 15px;
+      margin: 20px 0;
+      border-radius: 6px;
+      font-weight: 500;
+    }
+    .status.success {
+      background: #e8f5e9;
+      color: #388e3c;
+    }
+    .status.error {
+      background: #ffebee;
+      color: #d32f2f;
+    }
+    .status.info {
+      background: #e3f2fd;
+      color: #1976d2;
+    }
+    .test-section {
+      margin: 30px 0;
+      padding: 20px;
+      background: #f8f9fa;
+      border-radius: 6px;
+    }
+    button {
+      padding: 12px 24px;
+      margin: 5px;
+      border: none;
+      border-radius: 6px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+    .btn-primary {
+      background: #007bff;
+      color: white;
+    }
+    .btn-primary:hover {
+      background: #0056b3;
+    }
+    .btn-success {
+      background: #28a745;
+      color: white;
+    }
+    .btn-success:hover {
+      background: #218838;
+    }
+    .btn-warning {
+      background: #ffc107;
+      color: #000;
+    }
+    .btn-warning:hover {
+      background: #e0a800;
+    }
+    .console-output {
+      background: #1e1e1e;
+      color: #d4d4d4;
+      padding: 20px;
+      border-radius: 6px;
+      font-family: 'Courier New', monospace;
+      font-size: 13px;
+      max-height: 400px;
+      overflow-y: auto;
+      margin-top: 20px;
+    }
+    .console-line {
+      margin: 5px 0;
+      padding: 5px;
+    }
+    .console-line.error {
+      color: #f48771;
+    }
+    .console-line.success {
+      color: #89d185;
+    }
+    .console-line.info {
+      color: #4fc1ff;
+    }
+    .info-box {
+      background: #fff3cd;
+      border-left: 4px solid #ffc107;
+      padding: 15px;
+      margin: 20px 0;
+    }
+    .session-info {
+      background: #e7f3ff;
+      padding: 15px;
+      border-radius: 6px;
+      margin: 15px 0;
+    }
+  </style>
+</head>
+<body>
+  <div class="test-container">
+    <h1>🧪 Pixel Tracking Test - Smart Offers</h1>
+    
+    <div class="status info">
+      <strong>ℹ️ Testing Pixel Event Tracking</strong><br>
+      This page simulates a Shopify storefront sending pixel events to your backend.
+    </div>
+
+    <div class="session-info">
+      <strong>Session Info:</strong><br>
+      Session ID: <code id="session-id">Loading...</code><br>
+      Shop: <code id="shop-domain">dev-shop.myshopify.com</code><br>
+      Backend: <code id="backend-url">http://localhost:8000</code>
+    </div>
+    
+    <div class="info-box">
+      <strong>📋 How to test:</strong>
+      <ol>
+        <li>Make sure backend is running (Django + Daphne + Redis)</li>
+        <li>Click buttons below to send test pixel events</li>
+        <li>Check Django Admin to see if events are created</li>
+        <li>Check frontend WebSocket connection for real-time updates</li>
+      </ol>
+    </div>
+
+    <div id="status-display"></div>
+
+    <!-- Test Sections -->
+    <div class="test-section">
+      <h3>🔌 Connection Test</h3>
+      <button class="btn-primary" onclick="testBackendConnection()">Test Backend Connection</button>
+      <button class="btn-primary" onclick="testWebSocket()">Test WebSocket</button>
+    </div>
+
+    <div class="test-section">
+      <h3>👁️ View Events</h3>
+      <button class="btn-success" onclick="sendPageView()">Page View</button>
+      <button class="btn-success" onclick="sendProductView()">Product View</button>
+      <button class="btn-success" onclick="sendCollectionView()">Collection View</button>
+    </div>
+
+    <div class="test-section">
+      <h3>🛒 Cart Events</h3>
+      <button class="btn-success" onclick="sendAddToCart()">Add to Cart</button>
+      <button class="btn-warning" onclick="sendRemoveFromCart()">Remove from Cart</button>
+    </div>
+
+    <div class="test-section">
+      <h3>💳 Checkout Events</h3>
+      <button class="btn-success" onclick="sendCheckoutStarted()">Checkout Started</button>
+      <button class="btn-success" onclick="sendCheckoutCompleted()">Checkout Completed</button>
+    </div>
+
+    <div class="test-section">
+      <h3>🔍 Other Events</h3>
+      <button class="btn-success" onclick="sendSearch()">Search</button>
+      <button class="btn-primary" onclick="sendMultipleEvents()">Send Multiple Events (Journey)</button>
+    </div>
+
+    <div class="console-output" id="console-output">
+      <div class="console-line info">Console initialized. Ready to send events...</div>
+    </div>
+  </div>
+
+  <script>
+    // Configuration
+    const BACKEND_URL = 'http://localhost:8000';
+    const SHOP_DOMAIN = 'dev-shop.myshopify.com'; // Use existing shop from database
+    let SESSION_ID = generateSessionId();
+    let wsConnection = null;
+
+    // Initialize
+    document.getElementById('session-id').textContent = SESSION_ID;
+    document.getElementById('shop-domain').textContent = SHOP_DOMAIN;
+    document.getElementById('backend-url').textContent = BACKEND_URL;
+
+    // Session management
+    function generateSessionId() {
+      let sessionId = sessionStorage.getItem('smart_offers_session_id');
+      if (!sessionId) {
+        sessionId = 'test-' + 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
+          const r = Math.random() * 16 | 0;
+          const v = c === 'x' ? r : (r & 0x3 | 0x8);
+          return v.toString(16);
+        });
+        sessionStorage.setItem('smart_offers_session_id', sessionId);
+      }
+      return sessionId;
+    }
+
+    // Console logger
+    function logToConsole(message, type = 'info') {
+      const output = document.getElementById('console-output');
+      const line = document.createElement('div');
+      line.className = `console-line ${type}`;
+      const timestamp = new Date().toLocaleTimeString();
+      line.textContent = `[${timestamp}] ${message}`;
+      output.appendChild(line);
+      output.scrollTop = output.scrollHeight;
+      
+      const logFunc = type === 'error' ? console.error : type === 'success' ? console.log : console.info;
+      logFunc(message);
+    }
+
+    function updateStatus(message, type) {
+      const statusDiv = document.getElementById('status-display');
+      statusDiv.innerHTML = `<div class="status ${type}">${message}</div>`;
+    }
+
+    // Send pixel event to backend
+    async function sendPixelEvent(eventData) {
+      logToConsole(`📤 Sending ${eventData.event_type} event...`, 'info');
+      
+      const payload = {
+        session_id: SESSION_ID,
+        device_type: 'desktop',
+        user_agent: navigator.userAgent,
+        referrer: document.referrer || '',
+        timestamp: new Date().toISOString(),
+        ...eventData
+      };
+
+      try {
+        const response = await fetch(`${BACKEND_URL}/api/analytics/customer/pixel/track/`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Shopify-Shop-Domain': SHOP_DOMAIN,
+          },
+          body: JSON.stringify(payload)
+        });
+
+        if (response.ok) {
+          const result = await response.json();
+          logToConsole(`✅ Event tracked successfully! Event ID: ${result.event_id}`, 'success');
+          updateStatus(`✅ ${eventData.event_type} tracked successfully!`, 'success');
+          return result;
+        } else {
+          const error = await response.text();
+          logToConsole(`❌ Error: ${response.status} - ${error}`, 'error');
+          updateStatus(`❌ Failed to track event: ${response.status}`, 'error');
+        }
+      } catch (error) {
+        logToConsole(`❌ Network error: ${error.message}`, 'error');
+        updateStatus(`❌ Network error: ${error.message}`, 'error');
+      }
+    }
+
+    // Test backend connection
+    async function testBackendConnection() {
+      logToConsole('🔗 Testing backend connection...', 'info');
+      
+      try {
+        const response = await fetch(`${BACKEND_URL}/api/analytics/customer/pixel/active-sessions/`, {
+          method: 'GET',
+          headers: {
+            'X-Shopify-Shop-Domain': SHOP_DOMAIN,
+          }
+        });
+
+        if (response.ok) {
+          logToConsole('✅ Backend is reachable!', 'success');
+          updateStatus('✅ Backend connection successful!', 'success');
+        } else {
+          logToConsole(`❌ Backend responded with: ${response.status}`, 'error');
+          updateStatus(`❌ Backend error: ${response.status}`, 'error');
+        }
+      } catch (error) {
+        logToConsole(`❌ Cannot reach backend: ${error.message}`, 'error');
+        updateStatus(`❌ Cannot reach backend. Is it running?`, 'error');
+      }
+    }
+
+    // Test WebSocket
+    function testWebSocket() {
+      logToConsole('🔌 Testing WebSocket connection...', 'info');
+      
+      const wsProtocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const wsUrl = `${wsProtocol}//localhost:8000/ws/analytics/?shop=${SHOP_DOMAIN}`;
+      
+      logToConsole(`WebSocket URL: ${wsUrl}`, 'info');
+      
+      const ws = new WebSocket(wsUrl);
+      
+      ws.onopen = () => {
+        logToConsole('✅ WebSocket connected!', 'success');
+        updateStatus('✅ WebSocket connection successful!', 'success');
+        wsConnection = ws;
+      };
+      
+      ws.onmessage = (event) => {
+        const data = JSON.parse(event.data);
+        logToConsole(`📨 WebSocket message: ${data.type}`, 'success');
+      };
+      
+      ws.onerror = (error) => {
+        logToConsole('❌ WebSocket error', 'error');
+        updateStatus('❌ WebSocket connection failed', 'error');
+      };
+      
+      ws.onclose = () => {
+        logToConsole('🔌 WebSocket disconnected', 'info');
+      };
+    }
+
+    // Event senders
+    async function sendPageView() {
+      await sendPixelEvent({
+        event_type: 'page_view',
+        page_url: window.location.href,
+        page_title: document.title,
+        referrer: document.referrer || ''
+      });
+    }
+
+    async function sendProductView() {
+      await sendPixelEvent({
+        event_type: 'product_view',
+        product_id: '8877665544332211',
+        product_title: 'Test Product - Premium Widget',
+        product_price: 49.99,
+        variant_id: '99887766554433',
+        variant_title: 'Blue / Large'
+      });
+    }
+
+    async function sendCollectionView() {
+      await sendPixelEvent({
+        event_type: 'collection_view',
+        collection_id: '112233445566',
+        collection_title: 'Featured Products'
+      });
+    }
+
+    async function sendAddToCart() {
+      await sendPixelEvent({
+        event_type: 'add_to_cart',
+        product_id: '8877665544332211',
+        product_title: 'Test Product - Premium Widget',
+        product_price: 49.99,
+        variant_id: '99887766554433',
+        quantity: 1,
+        cart_total: 49.99,
+        cart_items: [
+          {
+            product_id: '8877665544332211',
+            variant_id: '99887766554433',
+            quantity: 1,
+            price: 49.99
+          }
+        ]
+      });
+    }
+
+    async function sendRemoveFromCart() {
+      await sendPixelEvent({
+        event_type: 'remove_from_cart',
+        product_id: '8877665544332211',
+        cart_total: 0,
+        cart_items: []
+      });
+    }
+
+    async function sendCheckoutStarted() {
+      await sendPixelEvent({
+        event_type: 'checkout_started',
+        checkout_token: 'test-checkout-' + Date.now(),
+        cart_total: 99.98,
+        cart_item_count: 2
+      });
+    }
+
+    async function sendCheckoutCompleted() {
+      await sendPixelEvent({
+        event_type: 'checkout_completed',
+        checkout_token: 'test-checkout-' + Date.now(),
+        order_id: 'order-' + Date.now(),
+        cart_total: 99.98
+      });
+    }
+
+    async function sendSearch() {
+      await sendPixelEvent({
+        event_type: 'search',
+        search_query: 'blue widgets'
+      });
+    }
+
+    // Send multiple events to simulate a customer journey
+    async function sendMultipleEvents() {
+      logToConsole('🚀 Simulating complete customer journey...', 'info');
+      
+      await sendPageView();
+      await new Promise(r => setTimeout(r, 1000));
+      
+      await sendCollectionView();
+      await new Promise(r => setTimeout(r, 1000));
+      
+      await sendProductView();
+      await new Promise(r => setTimeout(r, 1000));
+      
+      await sendAddToCart();
+      await new Promise(r => setTimeout(r, 1000));
+      
+      await sendCheckoutStarted();
+      
+      logToConsole('✅ Customer journey simulation complete!', 'success');
+      updateStatus('✅ Journey simulation complete! Check Django Admin for data.', 'success');
+    }
+  </script>
+</body>
+</html>
